@@ -1,0 +1,7 @@
+PyQt5==5.15.11
+pyaudio==0.2.14
+numpy==1.25.2
+loguru==0.7.2
+googletrans==4.0.0rc1
+resampy==0.4.2
+speechrecognition==3.10.0
