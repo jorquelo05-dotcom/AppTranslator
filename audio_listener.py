@@ -1,91 +1,168 @@
-# audio_listener.py - Usando SpeechRecognition en lugar de Whisper
+# audio_listener.py - Versión mejorada con detección de voz
 import threading
 import time
-from loguru import logger
 import speech_recognition as sr
-from config import *
+from loguru import logger
 
 class AudioTranscriber:
-    """Captura audio del micrófono usando SpeechRecognition - OPTIMIZADO"""
+    """Captura audio del micrófono - Versión mejorada"""
     
     def __init__(self):
         self.running = False
         self.on_text_callback = None
         self.recognizer = sr.Recognizer()
-        self.microphone = sr.Microphone()
+        self.microphone = None
+        self.energy_threshold = 300  # Umbral de sensibilidad inicial
+        self.silence_duration = 0.5  # Segundos de silencio para detener
         
-        # Optimizaciones para mejor velocidad
-        # Reducir valores para detección más rápida
-        self.recognizer.energy_threshold = 4000  # Más sensible
-        self.recognizer.dynamic_energy_threshold = True
+        logger.info("🎤 Inicializando módulo de audio mejorado...")
         
-        # Ajustar para ruido ambiental
-        logger.info("🎤 Calibrando micrófono para ruido ambiental...")
-        with self.microphone as source:
-            self.recognizer.adjust_for_ambient_noise(source, duration=1)  # Reducido a 1 segundo
-        logger.info("✅ Micrófono calibrado")
+        try:
+            # Configurar reconocedor
+            self.recognizer.energy_threshold = self.energy_threshold
+            self.recognizer.dynamic_energy_threshold = True
+            self.recognizer.pause_threshold = 0.8
+            
+            # Obtener micrófono
+            self.microphone = sr.Microphone()
+            logger.info(f"✅ Micrófono seleccionado: {self.microphone}")
+            
+        except Exception as e:
+            logger.error(f"❌ Error inicializando audio: {e}")
+            raise
 
     def set_text_callback(self, callback):
-        """Establecer callback para recibir texto transcrito"""
+        """Establecer callback para recibir texto"""
         self.on_text_callback = callback
+        logger.info("✅ Callback configurado")
+
+    def _calibrate_microphone(self):
+        """Calibrar micrófono con feedback visual"""
+        try:
+            logger.info("🔧 Calibrando micrófono para ruido ambiente...")
+            logger.info("📢 Por favor, permanece en silencio por 2 segundos...")
+            
+            with self.microphone as source:
+                # Calibrar para ruido ambiente
+                self.recognizer.adjust_for_ambient_noise(source, duration=2)
+                
+                # Obtener nivel de ruido actual
+                current_energy = self.recognizer.energy_threshold
+                logger.info(f"📊 Umbral de energía configurado: {current_energy}")
+                
+            logger.info("✅ Calibración completada")
+            return True
+            
+        except Exception as e:
+            logger.error(f"❌ Error en calibración: {e}")
+            return False
+
+    def _test_microphone(self):
+        """Probar si el micrófono funciona"""
+        try:
+            logger.info("🎯 Probando micrófono...")
+            with self.microphone as source:
+                # Intentar capturar audio brevemente
+                audio = self.recognizer.listen(source, timeout=1, phrase_time_limit=1)
+                logger.info("✅ Micrófono funciona correctamente")
+                return True
+        except sr.WaitTimeoutError:
+            logger.info("✅ Micrófono listo (timeout esperado)")
+            return True
+        except Exception as e:
+            logger.error(f"❌ Error probando micrófono: {e}")
+            return False
+
+    def _listen_with_feedback(self):
+        """Escuchar con feedback de lo que está detectando"""
+        try:
+            with self.microphone as source:
+                logger.debug("👂 Escuchando... (habla ahora)")
+                
+                # Escuchar con parámetros optimizados
+                audio = self.recognizer.listen(
+                    source, 
+                    timeout=3,  # Timeout más largo
+                    phrase_time_limit=6  # Frases más largas
+                )
+                
+                # Si llegamos aquí, se detectó audio
+                logger.info("🎙️ Audio detectado, procesando...")
+                
+                # Intentar reconocimiento
+                text = self.recognizer.recognize_google(audio, language="en-US")
+                
+                if text and len(text.strip()) > 0:
+                    logger.info(f"🗣️ Transcripción: '{text}'")
+                    return text
+                else:
+                    logger.debug("❓ Audio detectado pero no se pudo transcribir")
+                    return None
+                    
+        except sr.WaitTimeoutError:
+            # Timeout normal - no se detectó audio
+            logger.debug("⏰ Timeout - no se detectó voz")
+            return None
+        except sr.UnknownValueError:
+            logger.debug("❓ No se pudo entender el audio")
+            return None
+        except sr.RequestError as e:
+            logger.error(f"🌐 Error de conexión con Google: {e}")
+            return None
+        except Exception as e:
+            logger.error(f"⚠️ Error en escucha: {e}")
+            return None
 
     def _listen_loop(self):
-        """Bucle principal de escucha - OPTIMIZADO"""
-        logger.info("🎙️ Iniciando escucha de audio...")
+        """Bucle principal de escucha mejorado"""
+        logger.info("🔊 Iniciando bucle de escucha mejorado...")
         
-        retry_count = 0
-        max_retries = 3
+        # Calibrar micrófono
+        if not self._calibrate_microphone():
+            logger.error("❌ No se pudo calibrar el micrófono")
+            return
+            
+        # Probar micrófono
+        if not self._test_microphone():
+            logger.error("❌ El micrófono no funciona correctamente")
+            return
+
+        logger.info("🎧 LISTO - Habla en inglés para traducir...")
+        logger.info("💡 Consejos:")
+        logger.info("   - Habla claro y a volumen normal")
+        logger.info("   - Mantén el micrófono cerca")
+        logger.info("   - Evita ruido de fondo")
+        
+        consecutive_timeouts = 0
+        max_timeouts = 10
         
         while self.running:
             try:
-                logger.debug("🔍 Escuchando...")
+                # Escuchar
+                text = self._listen_with_feedback()
                 
-                # Escuchar audio - OPTIMIZACIONES:
-                # - timeout reducido para respuesta más rápida
-                # - phrase_time_limit reducido de 5 a 3 segundos
-                with self.microphone as source:
-                    audio = self.recognizer.listen(
-                        source, 
-                        timeout=SPEECH_RECOGNITION_TIMEOUT,  # 0.5 segundos
-                        phrase_time_limit=PHRASE_TIME_LIMIT  # 3 segundos máximo
-                    )
-                
-                # Transcribir usando Google Speech Recognition
-                logger.debug("🔄 Transcribiendo audio...")
-                text = self.recognizer.recognize_google(
-                    audio, 
-                    language=LANGUAGE_CODE  # "en-US"
-                )
-                
-                if text and len(text.strip()) > 0:
-                    logger.info(f"🗣️ Transcripción: {text}")
-                    retry_count = 0  # Reset retry counter
+                if text:
+                    # Resetear contador de timeouts si se detectó algo
+                    consecutive_timeouts = 0
+                    
+                    # Llamar callback
                     if self.on_text_callback:
                         self.on_text_callback(text)
-                        
-            except sr.WaitTimeoutError:
-                # Timeout normal, continuar escuchando sin delay
-                continue
-            except sr.UnknownValueError:
-                logger.debug("❓ No se pudo entender el audio")
-                continue
-            except sr.RequestError as e:
-                logger.error(f"🌐 Error de conexión: {e}")
-                
-                # Reintentos con backoff exponencial
-                retry_count += 1
-                if retry_count <= max_retries:
-                    wait_time = min(2 ** retry_count, 30)  # Max 30 segundos
-                    logger.info(f"🔄 Reintentando en {wait_time}s (intento {retry_count}/{max_retries})...")
-                    time.sleep(wait_time)
                 else:
-                    logger.error("❌ Máximo de reintentos alcanzado")
-                    time.sleep(5)
-                    retry_count = 0
+                    consecutive_timeouts += 1
                     
+                    # Si hay muchos timeouts consecutivos, dar sugerencias
+                    if consecutive_timeouts >= max_timeouts:
+                        logger.info("💡 Sugerencia: Verifica que el micrófono esté funcionando")
+                        logger.info("💡 Ajusta el volumen o acércate al micrófono")
+                        consecutive_timeouts = 0  # Resetear
+                        
+                # Pequeña pausa para no saturar
+                time.sleep(0.1)
+                
             except Exception as e:
-                logger.error(f"Error en escucha: {e}")
-                time.sleep(1)
+                logger.error(f"💥 Error en bucle principal: {e}")
+                time.sleep(1)  # Esperar antes de reintentar
 
     def start(self):
         """Iniciar captura de audio"""
@@ -93,11 +170,10 @@ class AudioTranscriber:
             self.running = True
             self.listen_thread = threading.Thread(target=self._listen_loop, daemon=True)
             self.listen_thread.start()
-            logger.info("✅ Captura de audio iniciada (SpeechRecognition - OPTIMIZADO)")
+            logger.info("✅ Captura de audio iniciada - Habla ahora!")
             return True
-            
         except Exception as e:
-            logger.error(f"❌ Error al iniciar audio: {e}")
+            logger.error(f"❌ Error iniciando audio: {e}")
             return False
 
     def stop(self):
