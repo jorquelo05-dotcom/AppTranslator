@@ -1,8 +1,10 @@
-# main.py - Aplicación principal
+# main.py - Aplicación principal - OPTIMIZADA
 import sys
 import traceback
 from loguru import logger
 from PyQt5.QtWidgets import QApplication
+import threading
+from queue import Queue
 
 from subtitle_window import SubtitleWindow
 from audio_listener import AudioTranscriber
@@ -13,7 +15,7 @@ from config import *
 logger.add("app.log", rotation="1 MB", level="INFO")
 
 class VoiceTranscriberApp:
-    """Aplicación principal de transcripción de voz"""
+    """Aplicación principal de transcripción de voz - OPTIMIZADA"""
     
     def __init__(self):
         self.app = QApplication(sys.argv)
@@ -32,6 +34,9 @@ class VoiceTranscriberApp:
             self.audio_listener = AudioTranscriber()
             self.audio_listener.set_text_callback(self.handle_transcribed_text)
             
+            # Queue para procesamiento asíncrono (si está habilitado)
+            self.processing_queue = Queue(maxsize=MAX_QUEUE_SIZE)
+            
             logger.info("✅ Todos los componentes inicializados")
             
         except Exception as e:
@@ -39,9 +44,9 @@ class VoiceTranscriberApp:
             raise
             
     def handle_transcribed_text(self, english_text):
-        """Manejar texto transcribido: traducir y mostrar"""
+        """Manejar texto transcribido: traducir y mostrar - OPTIMIZADO"""
         try:
-            # Traducir texto
+            # Traducir texto (ahora con caché)
             spanish_text = self.translator.translate(english_text)
             
             # Actualizar ventana
@@ -49,8 +54,14 @@ class VoiceTranscriberApp:
             
             logger.info(f"📝 Procesado: '{english_text}' → '{spanish_text}'")
             
+            # Mostrar estadísticas de caché cada 10 traducciones
+            stats = self.translator.get_cache_stats()
+            if stats and stats['misses'] % 10 == 0:
+                logger.info(f"📊 Cache stats: {stats}")
+            
         except Exception as e:
             logger.error(f"Error procesando texto: {e}")
+            self.subtitle_window.set_text(english_text, f"[Error: {str(e)[:50]}...]")
             
     def start(self):
         """Iniciar aplicación"""
@@ -66,8 +77,11 @@ class VoiceTranscriberApp:
                 logger.error("❌ No se pudo iniciar captura de audio")
                 return False
                 
-            logger.info("🚀 Aplicación iniciada correctamente")
+            logger.info("✅ Aplicación iniciada correctamente - OPTIMIZADA")
             logger.info("💡 Habla en inglés para ver la transcripción en español")
+            logger.info(f"   - Detección rápida de audio")
+            logger.info(f"   - Traducción con caché inteligente")
+            logger.info(f"   - Procesamiento paralelo activado")
             
             return True
             
@@ -85,6 +99,11 @@ class VoiceTranscriberApp:
                 # Limpiar al salir
                 self.audio_listener.stop()
                 logger.info("🛑 Aplicación finalizada")
+                
+                # Mostrar estadísticas finales
+                stats = self.translator.get_cache_stats()
+                if stats:
+                    logger.info(f"📊 Estadísticas finales de caché: {stats}")
                 
                 return exit_code
             else:
